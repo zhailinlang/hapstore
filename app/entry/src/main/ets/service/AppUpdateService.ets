@@ -28,6 +28,9 @@ export interface FetchedText {
  * 能力边界：鸿蒙不允许第三方应用静默安装（INSTALL_BUNDLE 是 system_basic 权限，
  * SDK 里也没有 installer 接口），所以这里只做到「发现新版 → 下载 → 交给安装引导页」，
  * 最后一步装包仍由用户在系统安装器里确认。
+ *
+ * 另注意：本项目只发布未签名版，下载到的 HAP 必须用用户自己的证书重签后才能安装。
+ * 这一点由界面文案明确告知，App 自身不碰签名。
  */
 export class AppUpdateService {
   private context: common.UIAbilityContext;
@@ -152,7 +155,7 @@ export class AppUpdateService {
       if (snapshotNeedsNewerApp) {
         message = `新数据需要 HapStore v${latest.versionName} 以上，请先升级再拉快照`;
       } else if (hasUpdate) {
-        message = `发现新版本 v${latest.versionName}，当前 v${currentName}`;
+        message = `发现新版本 v${latest.versionName}，当前 v${currentName}（新版为未签名包，需自行签名后安装）`;
       } else {
         message = `已是最新（v${currentName}）`;
       }
@@ -185,11 +188,14 @@ export class AppUpdateService {
   /**
    * 下载新版 HAP。复用 DownloadService：后台下载、进度、镜像自动回退、
    * 沙箱 .part 中转 + 校验后落盘全是现成的。返回落盘 URI。
+   *
+   * 下载到的是**未签名包**，真机直接装会失败，必须用用户自己的证书重签。
+   * 文件名带 -unsigned 后缀，避免用户误以为它能直接装。
    */
   async downloadUpdate(release: AppReleaseInfo,
     onStage?: (text: string) => void): Promise<string> {
     const asset: AssetInfo = {
-      name: `${SELF_APP_NAME}-v${release.versionName}.hap`,
+      name: `${SELF_APP_NAME}-v${release.versionName}-unsigned.hap`,
       size: release.size,
       downloadUrl: release.downloadUrl,
       contentType: 'application/octet-stream'

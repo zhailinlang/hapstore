@@ -91,18 +91,37 @@ App 会自动识别、递归解开，然后引导你装真正的 HAP。
 
 ## 下载安装
 
-最新 HAP 在 [Releases](https://github.com/zhailinlang/hapstore/releases/latest) 里，每个版本两个文件：
+最新 HAP 在 [Releases](https://github.com/zhailinlang/hapstore/releases/latest) 里，
+每个版本一个文件：
 
-| 文件 | 用途 |
+| 文件 | 说明 |
 |---|---|
-| `HapStore-vX.Y.Z-signed.hap` | 签名版，**绝大多数人下这个**，可直接安装 |
-| `HapStore-vX.Y.Z-unsigned.hap` | 未签名版，供你用自己的证书重签后安装 |
+| `HapStore-vX.Y.Z-unsigned.hap` | **未签名版，需你自行签名后安装** |
+
+> **为什么没有「可直接安装」的签名版？**
+> 鸿蒙侧载依赖开发者签名，而签名用的调试 Profile **只对白名单内登记过 UDID 的设备生效** ——
+> 别人下载签名版一律装不上。所以本项目只发未签名版，不再提供签名版。
+
+### 怎么装
+
+**方式一：DevEco Studio 编译运行（推荐）**
+
+克隆仓库后用 DevEco Studio 打开 `app/` 工程，配置好自动签名（File → Project Structure → Signing Configs），
+直接 Run 即可 —— 签名、装机一步到位，不用手动重签。
 
 ```bash
-hdc install HapStore-v1.0.2-signed.hap
+git clone https://github.com/zhailinlang/hapstore.git
 ```
 
-未签名版**装不上真机** —— 鸿蒙要求 HAP 必须签名，它只在你不想用本项目证书时才有意义。
+**方式二：自行重签已下载的 HAP**
+
+用你自己的证书和 Profile 重签 `HapStore-vX.Y.Z-unsigned.hap`，然后：
+
+```bash
+hdc install HapStore-v1.0.2-unsigned-signed.hap
+```
+
+未签名版**直接装不上真机** —— 鸿蒙要求 HAP 必须签名才能安装。
 
 装完打开就能用，无需联网、无需注册。默认打开 App 就会自动检查更新；
 也可以去「更新」Tab 点「检查更新」手动拉一次，或在设置里关掉启动自动检查。

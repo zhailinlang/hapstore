@@ -48,7 +48,7 @@ curl -s https://raw.githubusercontent.com/zhailinlang/hapstore/snapshot-data/app
 | `app/` | ArkTS 应用（DevEco Studio，API 12+ / API 26 实测） |
 | `sync/` | 快照生成器（Python 3.12，只要 PyYAML + Pillow） |
 | `data/` | `manifest.json` 入库；`apps.json` 被 gitignore，只作 Release 资产 |
-| `scripts/` | 本地发版脚本（签名只在本机做，不进仓库） |
+| `scripts/` | 本地发版脚本（只产出未签名包，签名配置不进仓库） |
 | `.github/` | 定时快照工作流 |
 | `docs/` | README 用的截图 |
 
@@ -59,21 +59,28 @@ curl -s https://raw.githubusercontent.com/zhailinlang/hapstore/snapshot-data/app
 前置：DevEco Studio、Python 3.12、`gh`。
 
 ```bash
-# 1) 生成签名配置（签名材料只在本机 ~/.hapstore-signing.env，权限 600）
-./scripts/setup-signing.sh
-
-# 2) 自查仓库干净（签名配置、口令、证书都没被跟踪）
+# 1) 自查仓库干净（签名配置、口令、证书都没被跟踪）
 ./scripts/check-clean.sh
 
-# 3) 日常开发
+# 2) 日常开发：只产出未签名包
 ./scripts/build.sh
 
-# 4) 发版
+# 3) 发版
 ./scripts/bump.sh patch              # 或 ./scripts/bump.sh 1.2.0
 ./scripts/sync-rawfile.sh            # 把最新快照拷进包内
 ./scripts/build.sh
 ./scripts/release.sh --push          # 归档 + 刷 manifest + 打 tag + 建 Release
 ```
+
+`build.sh` 用 `app/build-profile.nosign.json5` 覆盖 `build-profile.json5` 后构建，
+所以发版产物恒为未签名。
+
+**为什么不发签名版**：签名用的是调试 Profile，而调试 Profile 只对 Profile 里
+登记过 UDID 的设备生效 —— 别人下载签名版一律装不上（用户真实反馈过）。
+所以本项目只发未签名版，用户自行签名。
+
+`setup-signing.sh` 仍然保留，仅供本机自测装机用（模拟器 / 自己的真机）：
+跑一次它会生成带签名的 `build-profile.json5`，但下次 `build.sh` 会用无签名那份覆盖掉。
 
 签名安全：`app/build-profile.json5` 与 `*.p12` / `*.cer` 全部 gitignore，
 `.githooks/pre-commit` 二次拦截。仓库里只有 `app/build-profile.example.json5` 占位模板。
@@ -81,8 +88,8 @@ curl -s https://raw.githubusercontent.com/zhailinlang/hapstore/snapshot-data/app
 `versionCode` 规则 `major×10⁶ + minor×10³ + patch`，**必须单调递增** ——
 App 自更新就是靠比这个数字判断有没有新版本的，`bump.sh` 会拒绝回退。
 
-发版产物命名：`HapStore-vX.Y.Z-signed.hap` / `HapStore-vX.Y.Z-unsigned.hap`。
-manifest 的 `downloadUrl` 只指向签名版（App 自更新认这个），未签名版另记 `unsignedUrl`。
+发版产物命名：`HapStore-vX.Y.Z-unsigned.hap`（只有一个）。
+manifest 的 `downloadUrl` 指向它；历史遗留的 `signedUrl` / `unsigned*` 字段会被 `manifest.py` 清掉。
 
 ---
 

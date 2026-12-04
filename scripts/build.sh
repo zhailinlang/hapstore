@@ -1,6 +1,11 @@
 #!/bin/zsh
 #
-# 构建签名 HAP。需要先用 setup-signing.sh 生成 build-profile.json5。
+# 构建未签名 HAP。
+#
+# 本项目不再提供签名版：签名用的是调试 Profile，只对 Profile 里白名单 UDID 的设备生效，
+# 其他设备一律装不上（用户反馈「下载了签名版装不了」就是这个原因）。
+# 现在只产出 unsigned 包，用户拿自己的证书重签后安装。
+#
 # 环境变量 JAVA_HOME / DEVECO_SDK_HOME / HVIGORW 都可覆盖，默认指向 DevEco Studio 内置版本。
 set -euo pipefail
 
@@ -11,16 +16,14 @@ APP_DIR="$ROOT/app"
 : "${DEVECO_SDK_HOME:=/Applications/DevEco-Studio.app/Contents/sdk}"
 : "${HVIGORW:=/Applications/DevEco-Studio.app/Contents/tools/hvigor/bin/hvigorw}"
 
-if [[ ! -f "$APP_DIR/build-profile.json5" ]]; then
-  echo "缺少 $APP_DIR/build-profile.json5" >&2
-  echo "先跑：$ROOT/scripts/setup-signing.sh" >&2
-  exit 1
-fi
-
 export JAVA_HOME DEVECO_SDK_HOME
 export PATH="$JAVA_HOME/bin:$PATH"
 
 cd "$APP_DIR"
+
+# 用无签名 profile 构建：build-profile.json5 是签名配置（含明文口令，不进 git），
+# 只在需要本地自测装机时才用。发版一律走无签名这份。
+cp "$APP_DIR/build-profile.nosign.json5" "$APP_DIR/build-profile.json5"
 
 # macOS 的 com.apple.provenance 扩展属性会让 restool 删不掉 build/ 里的中间产物
 # （报 Failed to delete ... Operation not permitted）。删扩展属性，删不掉就算了，
@@ -36,19 +39,14 @@ rm -rf "$APP_DIR/entry/build" "$APP_DIR/.hvigor"
 
 "$HVIGORW" assembleHap --mode module -p product=default --no-daemon
 
-# 产物校验：必须是 signed，拿不到就当失败（unsigned 装不上真机，只能自己重签）
-HAP="$(find "$APP_DIR/entry/build" -name 'entry-default-signed.hap' | head -1)"
+# 产物校验：必须是 unsigned（签名版已不再提供）
+HAP="$(find "$APP_DIR/entry/build" -name 'entry-default-unsigned.hap' | head -1)"
 if [[ -z "$HAP" ]]; then
-  echo "未找到签名产物 entry-default-signed.hap" >&2
+  echo "未找到未签名产物 entry-default-unsigned.hap" >&2
   exit 1
 fi
-UNSIGNED="$(find "$APP_DIR/entry/build" -name 'entry-default-unsigned.hap' | head -1)"
 
 human() { du -h "$1" | cut -f1 | tr -d ' '; }
 echo "构建成功："
-echo "  signed  : $HAP（$(human "$HAP")）"
-if [[ -n "$UNSIGNED" ]]; then
-  echo "  unsigned: $UNSIGNED（$(human "$UNSIGNED")）"
-else
-  echo "  unsigned: 未找到（发版时会少一个未签名资产，不影响签名版）"
-fi
+echo "  unsigned: $HAP（$(human "$HAP")）"
+

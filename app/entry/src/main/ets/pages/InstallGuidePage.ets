@@ -15,6 +15,11 @@ struct InstallGuidePage {
   @State neverAgain: boolean = false;
   /** 转交失败（多半是没装装机工具）后才展开这段引导 */
   @State showInstallerGuide: boolean = false;
+  /**
+   * 这个包是未签名的（HapStore 自更新下载的包就是），直接装机必失败。
+   * 页面要在最显眼的位置把这件事说清楚，而不是等用户装完报错才明白。
+   */
+  @State unsigned: boolean = false;
 
   aboutToAppear(): void {
     const params: object = router.getParams() as object;
@@ -24,10 +29,12 @@ struct InstallGuidePage {
       const uri: string = map['saveUri'];
       const lp: string = map['localPath'];
       const need: string = map['needInstaller'];
+      const un: string = map['unsigned'];
       this.fileName = name ?? '';
       this.saveUri = uri ?? '';
       this.localPath = lp ?? '';
       this.showInstallerGuide = need === '1';
+      this.unsigned = un === '1';
     }
   }
 
@@ -93,6 +100,32 @@ struct InstallGuidePage {
         .fontColor(Theme.textSub)
         .width('100%')
         .padding({ left: 16, right: 16, bottom: 16 })
+
+      if (this.unsigned) {
+        Column({ space: 6 }) {
+          Text('⚠️ 这个包未签名，直接安装一定失败')
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Theme.warning)
+            .width('100%')
+          Text('HapStore 只发布未签名版：调试签名只对 Profile 里登记过 UDID 的设备生效，'
+            + '别人下载签名版一律装不上，所以不再提供签名版。')
+            .fontSize(12)
+            .fontColor(Theme.textSub)
+            .width('100%')
+          Text('装之前必须先用你自己的证书重签 —— DevEco Studio 打开工程配置自动签名后编译运行，'
+            + '或用 hap-sign-tool 之类的工具对已下载的包重签。')
+            .fontSize(12)
+            .fontColor(Theme.textSub)
+            .width('100%')
+        }
+        .width('100%')
+        .padding(14)
+        .borderRadius(Theme.radius)
+        .backgroundColor(Theme.card)
+        .margin({ left: 16, right: 16, bottom: 10 })
+        .alignItems(HorizontalAlign.Start)
+      }
 
       if (this.fileName.length > 0) {
         Column({ space: 4 }) {

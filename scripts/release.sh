@@ -1,9 +1,12 @@
 #!/bin/zsh
 #
-# 发版：构建签名 HAP → 刷新 manifest 的 app 段 → 打 tag。
+# 发版：构建未签名 HAP → 刷新 manifest 的 app 段 → 打 tag。
 #
-# HAP 的构建与签名只在本机做（签名材料不进仓库、也不上 CI），
-# GitHub 那边只负责存 Release 资产和每天刷新快照。
+# 本项目只发未签名版。签名需要用调试 Profile，而调试 Profile 只对白名单里
+# 登记过 UDID 的设备生效 —— 别人下载签名版一律装不上（用户真实反馈过）。
+# 所以签名版不再发布，用户拿自己的证书重签后安装。
+#
+# HAP 的构建只在本机做，GitHub 那边只负责存 Release 资产和每天刷新快照。
 #
 # 用法：
 #   ./scripts/release.sh                 # 只在本机准备好：构建 + 写 manifest + 打本地 tag
@@ -51,37 +54,23 @@ fi
 # 2) 构建
 "$ROOT/scripts/build.sh"
 
-# 3) 产物归档到 out/：签名版（可直接装）+ 未签名版（供自行重签）
+# 3) 产物归档到 out/：只归档未签名版（签名版已不再发布）
 mkdir -p "$OUT_DIR"
-HAP_SRC="$(find "$ROOT/app/entry/build" -name 'entry-default-signed.hap' | head -1)"
 UNSIGNED_SRC="$(find "$ROOT/app/entry/build" -name 'entry-default-unsigned.hap' | head -1)"
-[[ -z "$HAP_SRC" ]] && { echo "未找到签名产物 entry-default-signed.hap" >&2; exit 1; }
+[[ -z "$UNSIGNED_SRC" ]] && { echo "未找到未签名产物 entry-default-unsigned.hap" >&2; exit 1; }
 
-HAP_OUT="$OUT_DIR/HapStore-$TAG-signed.hap"
-cp "$HAP_SRC" "$HAP_OUT"
-echo "签名版已归档：$HAP_OUT"
-echo "  sha256: $(shasum -a 256 "$HAP_OUT" | cut -d' ' -f1)"
+UNSIGNED_OUT="$OUT_DIR/HapStore-$TAG-unsigned.hap"
+cp "$UNSIGNED_SRC" "$UNSIGNED_OUT"
+echo "未签名版已归档：$UNSIGNED_OUT"
+echo "  sha256: $(shasum -a 256 "$UNSIGNED_OUT" | cut -d' ' -f1)"
 
-UPLOADS=("$HAP_OUT")
-UNSIGNED_OUT=""
-if [[ -n "$UNSIGNED_SRC" ]]; then
-  UNSIGNED_OUT="$OUT_DIR/HapStore-$TAG-unsigned.hap"
-  cp "$UNSIGNED_SRC" "$UNSIGNED_OUT"
-  echo "未签名版已归档：$UNSIGNED_OUT"
-  echo "  sha256: $(shasum -a 256 "$UNSIGNED_OUT" | cut -d' ' -f1)"
-  UPLOADS+=("$UNSIGNED_OUT")
-else
-  echo "提示：没有未签名产物，本次只发签名版"
-fi
+UPLOADS=("$UNSIGNED_OUT")
 
-# 4) 刷新 manifest 的 app 段（App 自更新只认签名版；未签名版另记一个 unsignedUrl）
+# 4) 刷新 manifest 的 app 段（downloadUrl 指向未签名版）
 # 注意：zsh 不会自动拆分不带引号的参数展开，可选参数必须拼成数组再展开，
-# 否则 "--asset-unsigned /path" 会被当成一个 argv 元素传进去。
+# 否则 "--asset /path" 会被当成一个 argv 元素传进去。
 : "${PYTHON:=python3}"
-MANIFEST_ARGS=(--set-app-version "$VERSION" --asset "$HAP_OUT")
-if [[ -n "$UNSIGNED_OUT" ]]; then
-  MANIFEST_ARGS+=(--asset-unsigned "$UNSIGNED_OUT")
-fi
+MANIFEST_ARGS=(--set-app-version "$VERSION" --asset "$UNSIGNED_OUT")
 MANIFEST_ARGS+=(--notes "${NOTES:-HapStore $TAG}")
 "$PYTHON" "$ROOT/sync/manifest.py" "${MANIFEST_ARGS[@]}"
 
@@ -100,15 +89,22 @@ else
   echo "已打 tag：$TAG"
 fi
 
-# Release 页面正文。没传 --notes 就用默认文案，把两个资产的区别讲清楚。
+# Release 页面正文。没传 --notes 就用默认文案。
 if [[ -z "$NOTES" ]]; then
   NOTES="HapStore $TAG
 
-**HapStore-$TAG-signed.hap** —— 签名版，可直接安装：
-\`hdc install HapStore-$TAG-signed.hap\`
+**HapStore-$TAG-unsigned.hap** —— 未签名版，需自行签名后安装。
 
-**HapStore-$TAG-unsigned.hap** —— 未签名版，供你用自己的证书重签。
-鸿蒙要求 HAP 必须签名才能安装，未签名版直接装会失败，仅在你不想用本项目证书时使用。"
+鸿蒙要求 HAP 必须签名才能安装，而签名用的调试 Profile 只对白名单内登记过
+UDID 的设备生效，所以本项目不提供签名版。请用自己的证书重签：
+
+\`\`\`bash
+# 1) 把 unsigned 包解包重签，或直接用 DevEco Studio 打开工程构建
+# 2) 装机
+hdc install HapStore-$TAG-unsigned-signed.hap
+\`\`\`
+
+在 DevEco Studio 里配置好自动签名后，直接编译运行即可，无需手动重签。"
 fi
 
 if [[ $DO_PUSH -eq 0 ]]; then
