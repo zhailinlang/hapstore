@@ -8,6 +8,7 @@ import { DownloadService } from '../service/DownloadService';
 import { DownloadStore } from '../service/DownloadStore';
 import { HandOffResult, InstallerBridge } from '../service/InstallerBridge';
 import { MirrorService } from '../service/MirrorService';
+import { UpdateNotice } from '../service/InstalledStore';
 import { Theme } from '../common/constants/ThemeConstants';
 
 const EMPTY_ITEM: DownloadItem = {
@@ -35,6 +36,16 @@ const EMPTY_ITEM: DownloadItem = {
   sysState: 0
 };
 
+const EMPTY_NOTICE: UpdateNotice = {
+  appId: '',
+  appName: '',
+  installedTag: '',
+  latestTag: '',
+  iconUrl: '',
+  publishedAt: '',
+  lastDownloadAt: 0
+};
+
 /**
  * 一条下载记录。
  *
@@ -44,7 +55,10 @@ const EMPTY_ITEM: DownloadItem = {
 @Component
 export struct DownloadItemCard {
   @Prop item: DownloadItem = EMPTY_ITEM;
+  /** 这个应用在快照里已有新版本时带上，渲染成一行「有新版」提醒 */
+  @Prop notice: UpdateNotice = EMPTY_NOTICE;
   onChanged: () => void = () => {};
+  onOpenApp: (appId: string) => void = (): void => {};
 
   build() {
     Column({ space: 8 }) {
@@ -72,6 +86,43 @@ export struct DownloadItemCard {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
+
+      // 这条记录所属的应用在快照里已有新版 —— 下载记录与更新提醒合在一张卡片里
+      if (this.notice.appId.length > 0) {
+        Row({ space: 8 }) {
+          Column({ space: 1 }) {
+            Text('有新版本')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(Theme.danger)
+              .width('100%')
+            // 只强调「有新版本」，旧版本号弱化成灰色：两个版本号同权重会分散注意力
+            Text(`${this.notice.installedTag} → ${this.notice.latestTag}`)
+              .fontSize(11)
+              .fontColor(Theme.textSub)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+          Text('去下载')
+            .fontSize(12)
+            .fontColor(Theme.primary)
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            .borderRadius(14)
+            .backgroundColor(Theme.primaryLight)
+            .flexShrink(0)
+        }
+        .width('100%')
+        .padding(10)
+        .borderRadius(8)
+        .backgroundColor(Theme.dangerBg)
+        .onClick(() => {
+          this.onOpenApp(this.notice.appId);
+        })
+      }
 
       Row({ space: 10 }) {
         Text(formatSize(this.item.size))
@@ -120,38 +171,28 @@ export struct DownloadItemCard {
         .width('100%')
       }
 
-      if (this.item.status === DL_DONE && this.item.fileName.length > 0) {
-        Text(this.item.fileName)
-          .fontSize(11)
-          .fontColor(Theme.textSub)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-      }
-
-      Flex({ wrap: FlexWrap.Wrap }) {
-        if (this.item.alive && this.item.status === DL_DOWNLOADING) {
-          this.ActionChip('暂停', 'pause')
+      // 主操作区：一张卡片最多 2 个按钮（1 主 + 1 更多），其余收进「更多」菜单。
+      // 之前 6 个 chip 平铺、样式完全一致，用户判断不出哪个是主路径。
+      Row({ space: 8 }) {
+        if (this.primaryAction().length > 0) {
+          Text(this.primaryAction())
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Theme.white)
+            .padding({ left: 18, right: 18, top: 7, bottom: 7 })
+            .borderRadius(16)
+            .backgroundColor(Theme.primary)
+            .onClick(() => {
+              this.act(this.primaryActionId());
+            })
         }
-        if (this.item.alive && this.item.status === DL_PAUSED) {
-          this.ActionChip('继续', 'resume')
-        }
-        if (this.item.alive && (this.item.status === DL_DOWNLOADING || this.item.status === DL_PAUSED)) {
-          this.ActionChip('取消', 'cancel')
-        }
-        if (this.item.status === DL_FAILED || (!this.item.alive && this.item.status === 'canceled')) {
-          this.ActionChip('重试', 'retry')
-        }
-        if (this.item.status === DL_DONE) {
-          this.ActionChip('装机', 'install')
-          this.ActionChip('安装引导', 'guide')
-        }
-        if (this.item.status === DL_DONE && this.item.localPath.length > 0) {
-          this.ActionChip('另存为', 'export')
-          this.ActionChip('删本地文件', 'purge')
-        }
-        this.ActionChip('复制链接', 'copy')
-        this.ActionChip('删除记录', 'remove')
+        Text('更多')
+          .fontSize(13)
+          .fontColor(Theme.primary)
+          .padding({ left: 16, right: 16, top: 7, bottom: 7 })
+          .borderRadius(16)
+          .backgroundColor(Theme.primaryLight)
+          .bindMenu(this.moreMenu())
       }
       .width('100%')
     }
@@ -161,18 +202,74 @@ export struct DownloadItemCard {
     .backgroundColor(Theme.card)
   }
 
-  @Builder
-  ActionChip(label: string, action: string) {
-    Text(label)
-      .fontSize(12)
-      .fontColor(Theme.primary)
-      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-      .borderRadius(14)
-      .backgroundColor(Theme.primaryLight)
-      .margin({ right: 8, bottom: 4 })
-      .onClick(() => {
+  /** 当前状态下的主操作文案；空串表示没有主操作（只有「更多」）。 */
+  private primaryAction(): string {
+    if (this.item.alive && this.item.status === DL_DOWNLOADING) {
+      return '暂停';
+    }
+    if (this.item.alive && this.item.status === DL_PAUSED) {
+      return '继续';
+    }
+    if (this.item.status === DL_FAILED || (!this.item.alive && this.item.status === 'canceled')) {
+      return '重试';
+    }
+    if (this.item.status === DL_DONE) {
+      return '装机';
+    }
+    return '';
+  }
+
+  private primaryActionId(): string {
+    if (this.item.alive && this.item.status === DL_DOWNLOADING) {
+      return 'pause';
+    }
+    if (this.item.alive && this.item.status === DL_PAUSED) {
+      return 'resume';
+    }
+    if (this.item.status === DL_FAILED || (!this.item.alive && this.item.status === 'canceled')) {
+      return 'retry';
+    }
+    return 'install';
+  }
+
+  /** 「更多」菜单内容：低频操作与破坏性操作都收在这里。 */
+  private moreMenu(): MenuElement[] {
+    const items: MenuElement[] = [];
+    if (this.item.alive && (this.item.status === DL_DOWNLOADING || this.item.status === DL_PAUSED)) {
+      items.push({ value: '取消下载', action: () => { this.act('cancel'); } });
+    }
+    if (this.item.status === DL_DONE) {
+      items.push({ value: '安装引导', action: () => { this.act('guide'); } });
+    }
+    if (this.item.status === DL_DONE && this.item.localPath.length > 0) {
+      items.push({ value: '另存为', action: () => { this.act('export'); } });
+      items.push({ value: '复制链接', action: () => { this.act('copy'); } });
+      items.push({ value: '删除本地文件', action: () => { this.confirm('purge'); } });
+    } else {
+      items.push({ value: '复制链接', action: () => { this.act('copy'); } });
+    }
+    items.push({ value: '删除记录', action: () => { this.confirm('remove'); } });
+    return items;
+  }
+
+  /** 破坏性操作先确认，避免误触丢文件。 */
+  private confirm(action: string): void {
+    const isRemove: boolean = action === 'remove';
+    promptAction.showDialog({
+      title: isRemove ? '删除这条记录？' : '删除本地文件？',
+      message: isRemove ? '下载记录会被移除，已保存到手机里的安装包不受影响。' :
+        'App 内的沙箱副本会被删除，已保存到手机里的安装包不受影响。',
+      buttons: [
+        { text: '取消', color: '#8A8F99' },
+        { text: '删除', color: '#D93026' }
+      ]
+    }).then((res: promptAction.ShowDialogSuccessResponse) => {
+      if (res.index === 1) {
         this.act(action);
-      })
+      }
+    }).catch(() => {
+      // 用户点遮罩关闭，什么都不做
+    });
   }
 
   private async act(action: string): Promise<void> {
