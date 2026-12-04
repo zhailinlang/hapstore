@@ -12,14 +12,14 @@
     "minAppVersionCode": 1000000
   },
   "app": {
-    "versionCode": 1000002,
-    "versionName": "1.0.2",
-    "tag": "v1.0.2",
-    "downloadUrl": "https://github.com/zhailinlang/hapstore/releases/download/v1.0.2/HapStore-v1.0.2-unsigned.hap",
-    "size": 1827458,
-    "sha256": "1f19507a65ac0ff6836b23d919a2cd5450eea53f1978e4dc146b9772b96d80cf",
-    "publishedAt": "2026-12-04T16:10:11+08:00",
+    "versionCode": 1000003,
+    "versionName": "1.0.3",
+    "tag": "v1.0.3",
+    "downloadUrl": "https://github.com/zhailinlang/hapstore/releases/download/v1.0.3/HapStore-v1.0.3-unsigned.hap",
+    "size": 1935324,
+    "sha256": "02e05e43fa7ffab3cf4979e10beebb2f2d2ea7d93ddb0a8f730e39abdf08690d",
+    "publishedAt": "2026-12-04T17:55:08+08:00",
     "releaseUrl": "https://github.com/zhailinlang/hapstore/releases/latest",
-    "notes": "HapStore v1.0.2（未签名版）"
+    "notes": "HapStore v1.0.3\n\n## 新增\n\n- **应用更新提醒**：记录你下载过的应用及版本号，快照里有新版时提醒。首页横幅、「更新」Tab 角标、更新页红色标签三处提示。\n- **下载记录与更新提醒合并显示**：同一应用的多条下载记录归并为一条。\n\n## 优化\n\n- **首页**：免责声明压成一行；分类筛选并入筛选面板；首屏可见应用从 3.5 张增至 5 张。\n- **更新页**：下载卡片 6 个按钮收纳为「装机」主按钮 + 「更多」菜单，删除记录/删除本地文件加二次确认。\n- **设置页**：分组从 6 个精简为 4 个，排查类选项收进折叠区，界面不再出现开发者术语。\n\n## 修复\n\n- 首页列表在快照更新后不刷新，需退出重进才更新。\n- 更新页内容垂直居中，卡片挤在页面正中间。\n\n## 安装\n\n**HapStore-v1.0.3-unsigned.hap** —— 未签名版，需自行签名后安装。\n\n鸿蒙要求 HAP 必须签名才能安装，而签名用的调试 Profile 只对白名单内登记过 UDID 的设备生效，所以本项目不提供签名版。请用自己的证书重签，或在 DevEco Studio 里配置好自动签名后直接编译运行。\n\n> 升级提示：v1.0.2 及更早版本装的是签名包，**无法直接覆盖安装未签名版**。请先卸载旧版再安装新版。"
   }
 }
