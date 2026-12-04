@@ -266,7 +266,7 @@ struct DetailPage {
           Column() {
             // 应用头部
             Row() {
-              AppIconView(this.app, 64, 16)
+              AppIconView({ app: this.app, iconSize: 64, iconRadius: 16 })
 
               Column({ space: 4 }) {
                 Text(this.app.name)

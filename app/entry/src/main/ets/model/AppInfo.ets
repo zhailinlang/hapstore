@@ -48,6 +48,25 @@ export interface AppInfo {
   tags?: string[];
 }
 
+/** @Prop 的默认值必须是一个完整对象，不能是 undefined。 */
+export const EMPTY_APP: AppInfo = {
+  id: '',
+  name: '',
+  desc: '',
+  category: '',
+  categoryId: '',
+  owner: '',
+  repo: '',
+  repoUrl: '',
+  releaseUrl: '',
+  iconUrl: '',
+  updatedAt: '',
+  status: '',
+  hapAssets: [],
+  hapZipAssets: [],
+  otherAssets: []
+};
+
 export interface CategoryInfo {
   id: string;
   name: string;
@@ -128,9 +147,25 @@ export function appDisplayDate(app: AppInfo): string {
   return app.updatedAt;
 }
 
+/**
+ * 列表渲染用的 key。
+ *
+ * 必须把所有会随快照变化的显示字段拼进去：ForEach 发现 key 相同就复用旧组件，
+ * 不会把新数据下发给子组件。app.id 在快照更新前后不变，只用它做 key 的话，
+ * 同一个应用的日期、版本号、体积都会冻结在首次渲染的那份数据上。
+ */
+export function appListKey(app: AppInfo): string {
+  const rels: ReleaseInfo[] = appReleases(app);
+  let tag: string = '';
+  if (rels.length > 0) {
+    tag = rels[0].tag ?? '';
+  }
+  const size: number = preferredAsset(app)?.size ?? 0;
+  return `${app.id}|${appDisplayDate(app)}|${tag}|${size}|${app.status}`;
+}
+
 /** 主 HAP 资产：体积最大的那个。 */
-export function primaryAsset(app: AppInfo): AssetInfo | undefined {
-  if (!app.hapAssets || app.hapAssets.length === 0) {
+export function primaryAsset(app: AppInfo): AssetInfo | undefined {  if (!app.hapAssets || app.hapAssets.length === 0) {
     return undefined;
   }
   let best: AssetInfo = app.hapAssets[0];
