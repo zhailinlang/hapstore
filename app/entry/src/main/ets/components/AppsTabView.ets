@@ -1,14 +1,24 @@
 import { common } from '@kit.AbilityKit';
 import { router } from '@kit.ArkUI';
-import { AppInfo, CategoryInfo, Dimensions, StoreData, SORT_OPTIONS, sortApps, sortOptionLabel } from '../model/AppInfo';
+import { AppInfo, CategoryInfo, Dimensions, StoreData, SORT_OPTIONS, appListKey, sortApps, sortOptionLabel } from '../model/AppInfo';
 import { StoreRepository } from '../service/StoreRepository';
 import { DownloadStore } from '../service/DownloadStore';
 import { SettingsStore } from '../service/SettingsStore';
+import { UpdateNotice } from '../service/InstalledStore';
 import { AppCardView } from './AppCard';
+import { UpdateBannerView } from './UpdateBanner';
 import { Theme } from '../common/constants/ThemeConstants';
 
-/** 顶部免责声明。 */
-const DISCLAIMER: string =
+/**
+ * 首页免责短提示。
+ *
+ * 完整版在「设置 → 关于」。首页只留一行：法律文本不该占标题下方最显眼的位置，
+ * 但告知义务要保留，所以不彻底移除而是压成一行灰字。
+ */
+const DISCLAIMER_SHORT: string = '仅聚合公开信息，不托管安装包，安装风险自担';
+
+/** 完整免责声明，供「关于」页复用。 */
+export const DISCLAIMER_FULL: string =
   '本应用仅聚合开源社区公开的 HAP 信息，不托管、不修改、不分发任何安装包。' +
   '第三方应用的安全性与合规性请自行判断，安装与使用的风险由使用者承担。';
 
@@ -86,6 +96,10 @@ export struct AppsTabView {
   /** 远端数据应用后由设置/更新页自增，这里感知并重载 */
   @StorageLink('storeEpoch') @Watch('onStoreEpoch') epoch: number = 0;
   @StorageProp('listDensity') listDensity: string = 'normal';
+  /** 用户下载过、且快照里已有新版本的应用 */
+  @StorageLink('appUpdateNotices') notices: UpdateNotice[] = [];
+  /** 点过「忽略」后本次会话内不再展示横幅 */
+  @State bannerDismissed: boolean = false;
 
   aboutToAppear(): void {
     const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
@@ -180,9 +194,12 @@ export struct AppsTabView {
     return list;
   }
 
-  /** 筛选面板里生效的条件数量，用于按钮角标。 */
+  /** 筛选面板里生效的条件数量，用于按钮角标。分类也算一个维度。 */
   filterCount(): number {
     let n: number = 0;
+    if (this.activeCategory !== 'all') {
+      n++;
+    }
     if (this.activeFunc !== 'all') {
       n++;
     }
@@ -333,10 +350,11 @@ export struct AppsTabView {
               .fontSize(22)
               .fontWeight(FontWeight.Bold)
               .fontColor(Theme.textMain)
-            Text(DISCLAIMER)
-              .fontSize(10)
+            Text(DISCLAIMER_SHORT)
+              .fontSize(11)
               .fontColor(Theme.textSub)
-              .lineHeight(14)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
               .width('100%')
           }
           .alignItems(HorizontalAlign.Start)
@@ -348,6 +366,16 @@ export struct AppsTabView {
         .padding({ left: 16, right: 16, top: 12, bottom: 10 })
         .alignItems(VerticalAlign.Top)
 
+        // 「你下载过的应用有新版」—— 点「忽略」后本次会话内不再展示
+        if (this.notices.length > 0 && !this.bannerDismissed) {
+          UpdateBannerView({
+            notices: this.notices,
+            onDismiss: (): void => {
+              this.bannerDismissed = true;
+            }
+          })
+        }
+
         TextInput({ placeholder: '搜索应用 / 描述 / 标签' })
           .width('100%')
           .height(40)
@@ -358,8 +386,8 @@ export struct AppsTabView {
           .onChange((value: string) => {
             this.keyword = value;
           })
-
-        // 排序：点一下在几种排序间轮换，长文本直接显示当前方式
+        // 排序 + 筛选合并成一行。分类已并入筛选面板（顶部从 3 层压到 2 层），
+        // 分类 chip 横向滚动占掉一整行、且与「筛选」按钮功能重叠，属于冗余。
         Row({ space: 6 }) {
           Text('排序')
             .fontSize(12)
@@ -377,41 +405,11 @@ export struct AppsTabView {
           Text(`共 ${this.getApps().length} 个`)
             .fontSize(12)
             .fontColor(Theme.textSub)
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, bottom: 8 })
-        .alignItems(VerticalAlign.Center)
-
-        // 分类：默认筛选维度，横向可滚动 + 右侧筛选按钮
-        Row({ space: 8 }) {
-          Scroll() {
-            Row({ space: 8 }) {
-              CategoryChipView({
-                label: '全部',
-                active: this.activeCategory === 'all',
-                onTap: () => {
-                  this.activeCategory = 'all';
-                }
-              })
-              ForEach(this.getCategories(), (cat: CategoryInfo) => {
-                CategoryChipView({
-                  label: cat.name,
-                  active: this.activeCategory === cat.id,
-                  onTap: () => {
-                    this.activeCategory = cat.id;
-                  }
-                })
-              }, (cat: CategoryInfo) => cat.id)
-            }
-          }
-          .scrollable(ScrollDirection.Horizontal)
-          .scrollBar(BarState.Off)
-          .layoutWeight(1)
-
           this.FilterButton()
         }
         .width('100%')
         .padding({ left: 16, right: 16, bottom: 10 })
+        .alignItems(VerticalAlign.Center)
 
         if (this.loading) {
           Column() {
@@ -451,15 +449,19 @@ export struct AppsTabView {
           List({ space: 10 }) {
             ForEach(this.getApps(), (app: AppInfo) => {
               ListItem() {
-                AppCardView(app, () => {
-                  router.pushUrl({
-                    url: 'pages/DetailPage',
-                    params: { app: JSON.stringify(app) }
-                  });
-                }, this.listDensity);
+                AppCardView({
+                  app: app,
+                  onCardTap: () => {
+                    router.pushUrl({
+                      url: 'pages/DetailPage',
+                      params: { app: JSON.stringify(app) }
+                    });
+                  },
+                  density: this.listDensity
+                })
               }
               .padding({ left: 16, right: 16 })
-            }, (app: AppInfo) => app.id)
+            }, (app: AppInfo) => appListKey(app))
           }
           .width('100%')
           .layoutWeight(1)
@@ -564,9 +566,7 @@ export struct AppsTabView {
           .fontSize(13)
           .fontColor(Theme.primary)
           .onClick(() => {
-            this.activeFunc = 'all';
-            this.selectedDevices = [];
-            this.selectedTags = [];
+            this.clearFilter();
           })
       }
       .width('100%')
@@ -574,6 +574,27 @@ export struct AppsTabView {
 
       Scroll() {
         Column({ space: 4 }) {
+          this.SectionTitle('分类（单选）')
+          Flex({ wrap: FlexWrap.Wrap }) {
+            OptionChipView({
+              label: '全部',
+              active: this.activeCategory === 'all',
+              onTap: () => {
+                this.activeCategory = 'all';
+              }
+            })
+            ForEach(this.getCategories(), (cat: CategoryInfo) => {
+              OptionChipView({
+                label: cat.name,
+                active: this.activeCategory === cat.id,
+                onTap: () => {
+                  this.activeCategory = this.activeCategory === cat.id ? 'all' : cat.id;
+                }
+              })
+            }, (cat: CategoryInfo) => cat.id)
+          }
+          .width('100%')
+
           this.SectionTitle('功能类型（单选）')
           Flex({ wrap: FlexWrap.Wrap }) {
             OptionChipView({
