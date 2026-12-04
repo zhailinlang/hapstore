@@ -1,6 +1,5 @@
 import { AppInfo, StoreData, appReleases } from '../model/AppInfo';
-import { InstalledUpdate, StoreDiff, TimelineItem, VersionChange } from '../model/UpdateInfo';
-import { DownloadRecord, DL_DONE } from '../model/DownloadRecord';
+import { StoreDiff, TimelineItem, VersionChange } from '../model/UpdateInfo';
 
 /** 把分类展开成一维列表。 */
 export function flatApps(data: StoreData): AppInfo[] {
@@ -83,54 +82,6 @@ export function diffStore(local: StoreData, remote: StoreData): StoreDiff {
     checkedAt: Date.now()
   };
   return diff;
-}
-
-/** 已下载过的应用里，哪些在当前快照中有了新版本。 */
-export function findInstalledUpdates(data: StoreData, records: DownloadRecord[]): InstalledUpdate[] {
-  const apps: AppInfo[] = flatApps(data);
-  const out: InstalledUpdate[] = [];
-  const seen: string[] = [];
-  for (let i = 0; i < records.length; i++) {
-    const rec: DownloadRecord = records[i];
-    if (rec.status !== DL_DONE) {
-      continue;
-    }
-    const idx: number = findAppIndex(apps, rec);
-    if (idx < 0) {
-      continue;
-    }
-    const app: AppInfo = apps[idx];
-    const latest: string = latestTag(app);
-    if (latest.length === 0 || rec.tag === latest) {
-      continue;
-    }
-    if (seen.indexOf(app.id) >= 0) {
-      continue;
-    }
-    seen.push(app.id);
-    const item: InstalledUpdate = {
-      appId: app.id,
-      appName: app.name,
-      downloadedTag: rec.tag,
-      latestTag: latest
-    };
-    out.push(item);
-  }
-  return out;
-}
-
-function findAppIndex(apps: AppInfo[], rec: DownloadRecord): number {
-  const appId: string = rec.appId ?? '';
-  if (appId.length > 0) {
-    return findIndexById(apps, appId);
-  }
-  // 老记录没有 appId，退化成按名字匹配
-  for (let i = 0; i < apps.length; i++) {
-    if (apps[i].name === rec.appName) {
-      return i;
-    }
-  }
-  return -1;
 }
 
 export function findAppById(data: StoreData, id: string): AppInfo | null {

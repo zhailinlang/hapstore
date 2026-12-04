@@ -1,19 +1,14 @@
 import { common } from '@kit.AbilityKit';
 import { promptAction, router } from '@kit.ArkUI';
 import { AppInfo, StoreData, formatDate } from '../model/AppInfo';
-import { InstalledUpdate } from '../model/UpdateInfo';
-import { DownloadRecord } from '../model/DownloadRecord';
-import { DownloadStore } from '../service/DownloadStore';
 import { NetworkService } from '../service/NetworkService';
 import { StoreRepository } from '../service/StoreRepository';
 import { DownloadPanel } from './DownloadPanel';
-import {
-  findAppById,
-  findInstalledUpdates
-} from '../service/UpdateCompare';
+import { findAppById } from '../service/UpdateCompare';
 import { Theme } from '../common/constants/ThemeConstants';
 import { UpdateCenter } from '../service/UpdateCenter';
 import { AppUpdateService } from '../service/AppUpdateService';
+import { UpdateNotice } from '../service/InstalledStore';
 import { CheckOutcome } from '../model/UpdateOutcome';
 
 function daysAgo(iso: string): string {
@@ -55,18 +50,36 @@ export struct UpdatesTabView {
   @State data: StoreData | null = null;
   @State loading: boolean = true;
   @State checking: boolean = false;
-  @State installed: InstalledUpdate[] = [];
   @State sourceLabel: string = '';
   @State msg: string = '';
   @State selfVersion: string = '';
   @StorageLink('updateCount') updateCount: number = 0;
   @StorageProp('sourceUrl') sourceUrl: string = '';
   @StorageProp('lastCheckAt') lastCheckAt: number = 0;
+  /**
+   * 用户下载过、且快照里已有新版本的应用。
+   *
+   * 由 UpdateCenter.refreshAppUpdateNotices() 写入，启动时与每次检查更新后都会重算。
+   * 比旧实现（基于下载历史）更可靠：下载历史上限 100 条会被挤掉，清历史就丢提醒。
+   */
+  @StorageLink('appUpdateNotices') notices: UpdateNotice[] = [];
+  /**
+   * 快照版本号：设置页「恢复内置数据 / 清除缓存」和后台更新都会自增它。
+   *
+   * 必须监听。Tabs 会缓存子组件，页面不会重新走 aboutToAppear，
+   * 只在 aboutToAppear 里加载一次的话，用户在设置页换掉快照后切回本页，
+   * 「数据快照」卡片会一直冻结在旧的应用数与生成日期上。
+   */
+  @StorageLink('storeEpoch') @Watch('onStoreEpoch') epoch: number = 0;
 
   aboutToAppear(): void {
     this.refreshLocal();
     // 页面再次露出时也刷新一次，避免用户在外面改了设置回来看到旧数据
     this.selfVersion = AppUpdateService.selfVersionName();
+  }
+
+  onStoreEpoch(): void {
+    this.refreshLocal();
   }
 
   private ctx(): common.UIAbilityContext {
@@ -79,8 +92,6 @@ export struct UpdatesTabView {
     repo.load().then((d: StoreData) => {
       this.data = d;
       this.loading = false;
-      const records: DownloadRecord[] = new DownloadStore(ctx).list();
-      this.installed = findInstalledUpdates(d, records);
       this.sourceLabel = repo.lastSource === 'cache' ? '本地缓存（远端同步过）' : '内置快照';
     }).catch((e: Error) => {
       this.msg = `数据加载失败：${e.message}`;
@@ -117,6 +128,7 @@ export struct UpdatesTabView {
       this.msg = UpdateCenter.outcomeText(outcome);
       this.selfVersion = outcome.selfVersionName;
       this.updateCount = 0;
+      // 快照已生效，提醒列表由 UpdateCenter 重算并写进 AppStorage，这里自动收到
       // 快照可能已经换掉了，重新加载本地数据与时间线
       this.refreshLocal();
       promptAction.showToast({ message: this.msg });
@@ -167,17 +179,22 @@ export struct UpdatesTabView {
             this.FreshnessCard()
             this.CheckRow()
             DownloadPanel({
-              installed: this.installed,
+              notices: this.notices,
               onOpenApp: (id: string): void => {
                 this.openApp(id);
               }
             })
           }
           .width('100%')
+          // 内容不足一屏时必须贴顶：Column 不撑高会被 Scroll 垂直居中，
+          // 导致卡片全挤在页面正中间、上下各留一大片空白。
+          .justifyContent(FlexAlign.Start)
+          .constraintSize({ minHeight: '100%' })
           .padding({ left: 16, right: 16, bottom: 20 })
         }
         .layoutWeight(1)
         .width('100%')
+        .align(Alignment.Top)
       }
     }
     .width('100%')
@@ -188,14 +205,17 @@ export struct UpdatesTabView {
   @Builder
   FreshnessCard() {
     Column({ space: 6 }) {
-      Row() {
-        Text('数据快照')
+      Row({ space: 8 }) {
+        Text(`${this.data?.totalApps ?? 0} 个应用`)
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .fontColor(Theme.textMain)
+        Text(`${this.data?.availableApps ?? 0} 个可下载`)
+          .fontSize(12)
+          .fontColor(Theme.textSub)
         Blank()
         if (this.data && this.data.stale) {
-          Text('数据可能过期')
+          Text('可能过期')
             .fontSize(11)
             .fontColor(Theme.warning)
             .padding({ left: 6, right: 6, top: 2, bottom: 2 })
@@ -205,26 +225,30 @@ export struct UpdatesTabView {
       }
       .width('100%')
 
-      Text(`生成于 ${formatDate(this.data?.generatedAt ?? '')}（${daysAgo(this.data?.generatedAt ?? '')}）`)
-        .fontSize(13)
+      // 详情收进「更多」：来源、版本这类只有排查时才关心的信息不占首屏
+      Text(`更新于 ${formatDate(this.data?.generatedAt ?? '')}（${daysAgo(this.data?.generatedAt ?? '')}）`)
+        .fontSize(12)
         .fontColor(Theme.textSub)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
-      Text(`共 ${this.data?.totalApps ?? 0} 个应用，${this.data?.availableApps ?? 0} 个可下载`)
-        .fontSize(13)
-        .fontColor(Theme.textSub)
-        .width('100%')
-      Text(`当前来源：${this.sourceLabel}`)
-        .fontSize(13)
-        .fontColor(Theme.textSub)
-        .width('100%')
-      Text(`上次检查：${stamp(this.lastCheckAt)}`)
-        .fontSize(13)
-        .fontColor(Theme.textSub)
-        .width('100%')
-      Text(`HapStore 当前版本：v${this.selfVersion.length > 0 ? this.selfVersion : '—'}`)
-        .fontSize(13)
-        .fontColor(Theme.textSub)
-        .width('100%')
+
+      Row({ space: 6 }) {
+        Text(`上次检查 ${stamp(this.lastCheckAt)}`)
+          .fontSize(12)
+          .fontColor(Theme.textSub)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        Text('详情')
+          .fontSize(12)
+          .fontColor(Theme.primary)
+          .flexShrink(0)
+          .onClick(() => {
+            this.showSnapshotDetail();
+          })
+      }
+      .width('100%')
     }
     .width('100%')
     .padding(14)
@@ -233,29 +257,51 @@ export struct UpdatesTabView {
     .alignItems(HorizontalAlign.Start)
   }
 
+  /** 快照详情：来源、App 版本等排查时才需要的信息。 */
+  private showSnapshotDetail(): void {
+    promptAction.showDialog({
+      title: '数据快照',
+      message: `生成于：${formatDate(this.data?.generatedAt ?? '')}\n` +
+        `当前来源：${this.sourceLabel}\n` +
+        `上次检查：${stamp(this.lastCheckAt)}\n` +
+        `HapStore 版本：v${this.selfVersion.length > 0 ? this.selfVersion : '—'}\n\n` +
+        `数据源：${this.sourceUrl.length > 0 ? this.sourceUrl : '未配置（只做离线比对）'}`,
+      buttons: [{ text: '知道了', color: '#0F62FE' }]
+    }).catch(() => {
+      // 点遮罩关闭
+    });
+  }
+
   @Builder
   CheckRow() {
     Column({ space: 6 }) {
-      Button(this.checking ? '正在检查并更新…' : '检查更新')
-        .width('100%')
-        .height(44)
-        .fontSize(15)
-        .borderRadius(22)
-        .backgroundColor(this.sourceUrl.length > 0 ? Theme.primary : Theme.chipBg)
-        .fontColor(this.sourceUrl.length > 0 ? Theme.white : Theme.textSub)
-        .enabled(!this.checking)
-        .onClick(() => {
-          this.checkUpdate();
-        })
-      Text(this.sourceUrl.length > 0 ?
-        `数据源：${this.sourceUrl}` : '未配置数据源，当前只做离线比对')
-        .fontSize(12)
-        .fontColor(Theme.textSub)
-        .width('100%')
-      Text('点一次即完成：拉取最新快照 → 比对差异 → 直接写入本机生效 → 同时检查 HapStore 自身版本')
-        .fontSize(11)
-        .fontColor(Theme.textSub)
-        .width('100%')
+      Row({ space: 8 }) {
+        Button(this.checking ? '正在检查并更新…' : '检查更新')
+          .layoutWeight(1)
+          .height(44)
+          .fontSize(15)
+          .borderRadius(22)
+          .backgroundColor(this.sourceUrl.length > 0 ? Theme.primary : Theme.chipBg)
+          .fontColor(this.sourceUrl.length > 0 ? Theme.white : Theme.textSub)
+          .enabled(!this.checking)
+          .onClick(() => {
+            this.checkUpdate();
+          })
+        Text('?')
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Theme.textSub)
+          .textAlign(TextAlign.Center)
+          .width(44)
+          .height(44)
+          .borderRadius(22)
+          .backgroundColor(Theme.chipBg)
+          .onClick(() => {
+            this.showCheckHelp();
+          })
+      }
+      .width('100%')
+
       if (this.msg.length > 0) {
         Text(this.msg)
           .fontSize(12)
@@ -264,5 +310,21 @@ export struct UpdatesTabView {
       }
     }
     .width('100%')
+  }
+
+  /** 「检查更新」到底做了什么：点击 ? 才看，不占首屏面积。 */
+  private showCheckHelp(): void {
+    promptAction.showDialog({
+      title: '检查更新会做什么',
+      message: '点一次就完成全部动作：\n\n' +
+        '1. 拉取最新快照\n' +
+        '2. 与本机数据比对差异\n' +
+        '3. 新数据直接写入本机并生效\n' +
+        '4. 同时检查 HapStore 自身版本\n\n' +
+        '没有新内容时不会重复下载。',
+      buttons: [{ text: '知道了', color: '#0F62FE' }]
+    }).catch(() => {
+      // 点遮罩关闭
+    });
   }
 }

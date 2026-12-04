@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { DownloadStore } from '../service/DownloadStore';
+import { InstalledStore, UpdateNotice } from '../service/InstalledStore';
 import { SettingsStore } from '../service/SettingsStore';
 import { UpdateCenter } from '../service/UpdateCenter';
 import { AppsTabView } from '../components/AppsTabView';
@@ -18,9 +19,16 @@ import { Theme } from '../common/constants/ThemeConstants';
 struct Index {
   @State currentIndex: number = 0;
   @StorageLink('updateCount') updateCount: number = 0;
+  /** 「你下载过的应用有新版」的条数，驱动「更新」Tab 角标 */
+  @StorageLink('appUpdateNotices') notices: UpdateNotice[] = [];
   private controller: TabsController = new TabsController();
 
   aboutToAppear(): void {
+    // 先用本地快照算一次：不等联网，用户打开就能看到「有新版」的角标
+    const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    new UpdateCenter(ctx).refreshAppUpdateNotices().catch(() => {
+      // 提醒算不出来不影响正常使用
+    });
     this.autoCheck();
   }
 
@@ -62,7 +70,8 @@ struct Index {
       TabContent() {
         UpdatesTabView()
       }
-      .tabBar(this.TabItem(1, '更新', this.updateCount))
+      // 角标只算「已下载应用有新版」，App 自身版本更新不占红点（那个走设置页）
+      .tabBar(this.TabItem(1, '更新', this.notices.length))
 
       TabContent() {
         SettingsTabView()

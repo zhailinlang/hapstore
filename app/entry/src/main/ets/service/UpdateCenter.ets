@@ -1,6 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
-import { StoreData } from '../model/AppInfo';
+import { AppInfo, StoreData } from '../model/AppInfo';
 import {
   CHECK_FAILED,
   CHECK_OK,
@@ -13,11 +13,13 @@ import { AppUpdateResult } from '../model/ManifestData';
 import { StoreDiff } from '../model/UpdateInfo';
 import { HLog } from '../common/HLog';
 import { AppUpdateService } from './AppUpdateService';
+import { DownloadStore } from './DownloadStore';
+import { InstalledStore, UpdateNotice } from './InstalledStore';
 import { NetworkService } from './NetworkService';
 import { RemoteStoreService } from './RemoteStoreService';
 import { SettingsStore } from './SettingsStore';
 import { StoreRepository } from './StoreRepository';
-import { diffStore } from './UpdateCompare';
+import { diffStore, flatApps } from './UpdateCompare';
 
 /**
  * 更新编排中心。
@@ -162,6 +164,31 @@ export class UpdateCenter {
   }
 
   /**
+   * 「用户下载过的应用」有没有新版。
+   *
+   * 纯本地计算，不联网 —— 快照已经在 checkAndApplySnapshot 里落盘生效，
+   * 这里只是拿已装清单去比一遍当前快照。
+   * 结果写进 AppStorage 的 appUpdateNotices，供首页横幅、更新页与角标消费。
+   */
+  async refreshAppUpdateNotices(): Promise<UpdateNotice[]> {
+    try {
+      const repo = new StoreRepository(this.context);
+      const data: StoreData = await repo.load();
+      const apps: AppInfo[] = flatApps(data);
+      // 顺手把老用户的下载历史补进清单，升级上来就能立刻有提醒
+      new InstalledStore(this.context).backfillFrom(new DownloadStore(this.context).list());
+      const notices: UpdateNotice[] = new InstalledStore(this.context).findUpdates(apps);
+      AppStorage.setOrCreate('appUpdateNotices', notices);
+      HLog.i(`已下载应用更新提醒：${notices.length} 个`);
+      return notices;
+    } catch (e) {
+      const err: Error = e as Error;
+      HLog.w(`计算更新提醒失败：${err.message}`);
+      return [];
+    }
+  }
+
+  /**
    * 手动「检查更新」：一次跑完两条链路，并弹 tips 告诉用户结果。
    *
    * 这是更新页按钮的唯一入口 —— 用户不需要再点「应用更新到本机数据」。
@@ -169,11 +196,14 @@ export class UpdateCenter {
   async runFullCheck(showTips: boolean): Promise<CheckOutcome> {
     const snapshot: SnapshotCheckOutcome = await this.checkAndApplySnapshot();
     const self: SelfUpdateOutcome = await this.checkSelfVersion();
+    // 快照已落盘，这里比一遍已装清单
+    const notices: UpdateNotice[] = await this.refreshAppUpdateNotices();
     const outcome: CheckOutcome = {
       snapshot: snapshot,
       self: self,
       selfVersionName: self.currentVersionName,
-      notable: snapshot.status === CHECK_UPDATED || self.status === CHECK_UPDATED
+      appNotices: notices,
+      notable: snapshot.status === CHECK_UPDATED || self.status === CHECK_UPDATED || notices.length > 0
     };
     if (showTips) {
       UpdateCenter.showOutcomeTips(outcome);
@@ -219,6 +249,17 @@ export class UpdateCenter {
     const s: SnapshotCheckOutcome = outcome.snapshot;
     if (s.status === CHECK_FAILED) {
       return `更新失败：${s.reason}`;
+    }
+    // 「你下载过的应用有新版」优先级最高 —— 这是用户最需要知道的事
+    const notices: UpdateNotice[] = outcome.appNotices ?? [];
+    if (notices.length > 0) {
+      const names: string[] = [];
+      for (let i = 0; i < notices.length && i < 2; i++) {
+        names.push(notices[i].appName);
+      }
+      const more: string = notices.length > 2 ? ` 等 ${notices.length} 个` : '';
+      const head: string = `你下载过的 ${names.join('、')}${more} 有新版本`;
+      return s.status === CHECK_UPDATED ? `${head}；${s.message}` : head;
     }
     if (s.status === CHECK_UPDATED) {
       return s.message;

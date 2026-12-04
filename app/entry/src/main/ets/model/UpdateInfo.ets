@@ -32,11 +32,3 @@ export interface TimelineItem {
   iconUrl: string;
   status: string;
 }
-
-/** 已下载过、但当前快照里有新版本的应用。 */
-export interface InstalledUpdate {
-  appId: string;
-  appName: string;
-  downloadedTag: string;
-  latestTag: string;
-}

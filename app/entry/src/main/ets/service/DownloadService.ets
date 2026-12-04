@@ -15,6 +15,7 @@ import {
 } from '../model/DownloadRecord';
 import { nameHasVersion, uriDisplayName } from '../model/SettingsData';
 import { DownloadStore } from './DownloadStore';
+import { InstalledStore } from './InstalledStore';
 import { DownloadFileManager } from './DownloadFileManager';
 import { MirrorService } from './MirrorService';
 import { SettingsStore } from './SettingsStore';
@@ -57,12 +58,15 @@ export class DownloadService {
   private context: common.UIAbilityContext;
   private store: DownloadStore;
   private files: DownloadFileManager;
+  /** 用户下载过哪些应用、什么版本 —— 更新提醒的数据源 */
+  private installed: InstalledStore;
   private tasks: Map<string, request.agent.Task> = new Map();
 
   private constructor(context: common.UIAbilityContext) {
     this.context = context;
     this.store = new DownloadStore(context);
     this.files = new DownloadFileManager(context);
+    this.installed = new InstalledStore(context);
   }
 
   static shared(context?: common.UIAbilityContext): DownloadService {
@@ -143,6 +147,9 @@ export class DownloadService {
 
     this.store.setSaveUri(r.tid, targetUri, fileName);
     this.store.finish(r.tid, DL_DONE, 0, '');
+    // 记进「已装清单」：系统不允许查设备上已装应用的版本，只能按用户下载过什么来追踪。
+    // 与下载历史分开存，清空下载记录不影响更新提醒。
+    this.installed.record(meta.appId ?? '', meta.appName, meta.tag, Date.now());
     HLog.i(`下载完成 ${fileName}`);
     this.forget(r.tid);
     return targetUri;

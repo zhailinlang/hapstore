@@ -5,6 +5,8 @@
  * 这样 UI 层只需要处理一种结果：成功有更新 / 成功无更新 / 失败带原因。
  */
 
+import { UpdateNotice } from '../service/InstalledStore';
+
 /** 检查结果的三种状态。 */
 export const CHECK_OK: string = 'ok';
 export const CHECK_UPDATED: string = 'updated';
@@ -37,12 +39,19 @@ export interface SelfUpdateOutcome {
   currentVersionName: string;
 }
 
-/** 一次完整检查（快照 + App 自身）的汇总。 */
+/** 一次完整检查（快照 + App 自身 + 已下载应用）的汇总。 */
 export interface CheckOutcome {
   snapshot: SnapshotCheckOutcome;
   self: SelfUpdateOutcome;
   /** 本机当前版本 */
   selfVersionName: string;
+  /**
+   * 用户下载过的应用里有新版的那些。
+   *
+   * 系统不允许三方应用查设备上已装应用的版本，所以「已装」= 用户在本 App 下载过。
+   * 这条链路的价值最高 —— 用户真正关心的是「我装的东西有没有更新」。
+   */
+  appNotices?: UpdateNotice[];
   /** 是否有任何一条链路发现了值得提示用户的更新 */
   notable: boolean;
 }
