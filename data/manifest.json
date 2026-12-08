@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-07T23:54:42+08:00",
+  "generatedAt": "2026-12-08T13:16:08+08:00",
   "repo": "zhailinlang/hapstore",
   "snapshot": {
     "url": "https://github.com/zhailinlang/hapstore/releases/download/snapshot-latest/apps.json",
     "altUrl": "https://raw.githubusercontent.com/zhailinlang/hapstore/snapshot-data/apps.json",
-    "size": 843823,
-    "sha256": "0ce9085a931c5b9a7b01b82d062cf9300a3c548ea17311cc4ad7ede30b08db4a",
+    "size": 868228,
+    "sha256": "b4d8c52d6b7157f2fadd66fdc81bdd5efcf0b295ae99646e679d286fc89f551d",
     "schemaVersion": 2,
-    "generatedAt": "2026-12-07T15:54:42+00:00",
+    "generatedAt": "2026-12-08T05:16:08+00:00",
     "minAppVersionCode": 1000000
   },
   "app": {
